@@ -1,0 +1,639 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Audio VAE</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg:      #0f0f14;
+    --surface: #1a1a24;
+    --card:    #22222f;
+    --border:  #2e2e42;
+    --accent:  #7c6af7;
+    --accent2: #c084fc;
+    --text:    #e2e2f0;
+    --muted:   #888aaa;
+    --success: #4ade80;
+    --danger:  #f87171;
+    --radius:  12px;
+  }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    min-height: 100vh;
+    padding: 32px 16px;
+  }
+
+  header {
+    text-align: center;
+    margin-bottom: 36px;
+  }
+  header h1 {
+    font-size: 2rem;
+    font-weight: 700;
+    background: linear-gradient(135deg, var(--accent), var(--accent2));
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+  }
+  header p {
+    color: var(--muted);
+    margin-top: 6px;
+    font-size: 0.95rem;
+  }
+
+  /* Tabs */
+  .tabs {
+    display: flex;
+    gap: 8px;
+    justify-content: center;
+    margin-bottom: 28px;
+  }
+  .tab-btn {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    color: var(--muted);
+    padding: 10px 24px;
+    border-radius: 999px;
+    cursor: pointer;
+    font-size: 0.9rem;
+    transition: all 0.2s;
+  }
+  .tab-btn:hover { color: var(--text); border-color: var(--accent); }
+  .tab-btn.active {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+    font-weight: 600;
+  }
+
+  .tab-panel { display: none; }
+  .tab-panel.active { display: block; }
+
+  /* Card */
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 24px;
+    margin-bottom: 20px;
+  }
+  .card-title {
+    font-size: 0.8rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    color: var(--muted);
+    margin-bottom: 16px;
+  }
+
+  /* Drop zone */
+  .drop-zone {
+    border: 2px dashed var(--border);
+    border-radius: var(--radius);
+    padding: 36px;
+    text-align: center;
+    cursor: pointer;
+    transition: border-color 0.2s, background 0.2s;
+    position: relative;
+  }
+  .drop-zone:hover, .drop-zone.drag-over {
+    border-color: var(--accent);
+    background: rgba(124,106,247,0.06);
+  }
+  .drop-zone input[type="file"] {
+    position: absolute; inset: 0; opacity: 0; cursor: pointer;
+  }
+  .drop-zone .dz-icon {
+    font-size: 2.2rem;
+    margin-bottom: 10px;
+  }
+  .drop-zone .dz-label {
+    font-size: 0.95rem;
+    color: var(--muted);
+  }
+  .drop-zone .dz-filename {
+    margin-top: 8px;
+    font-size: 0.9rem;
+    color: var(--accent2);
+    font-weight: 500;
+  }
+
+  /* Two-column drop zones for interpolate */
+  .drop-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+  }
+
+  /* Controls */
+  .controls {
+    display: flex;
+    gap: 16px;
+    align-items: center;
+    flex-wrap: wrap;
+    margin-top: 16px;
+  }
+  .control-group {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .control-group label {
+    font-size: 0.78rem;
+    color: var(--muted);
+    font-weight: 500;
+  }
+  input[type="number"], input[type="range"] {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    color: var(--text);
+    border-radius: 8px;
+    padding: 7px 12px;
+    font-size: 0.9rem;
+    width: 90px;
+  }
+
+  /* Buttons */
+  .btn {
+    padding: 11px 28px;
+    border-radius: 999px;
+    border: none;
+    cursor: pointer;
+    font-size: 0.95rem;
+    font-weight: 600;
+    transition: opacity 0.2s, transform 0.1s;
+  }
+  .btn:active { transform: scale(0.97); }
+  .btn-primary {
+    background: linear-gradient(135deg, var(--accent), var(--accent2));
+    color: #fff;
+  }
+  .btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
+
+  /* Spinner */
+  .spinner {
+    display: none;
+    width: 20px; height: 20px;
+    border: 3px solid rgba(255,255,255,0.3);
+    border-top-color: #fff;
+    border-radius: 50%;
+    animation: spin 0.7s linear infinite;
+    margin-left: 10px;
+  }
+  .loading .spinner { display: inline-block; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* Results */
+  .results { display: none; }
+  .results.visible { display: block; }
+
+  .spec-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+    margin-bottom: 20px;
+  }
+  .spec-grid.single {
+    grid-template-columns: 1fr;
+  }
+  .spec-box {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 12px;
+    text-align: center;
+  }
+  .spec-box img {
+    width: 100%;
+    border-radius: 8px;
+    display: block;
+  }
+
+  /* Audio player */
+  .audio-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+  }
+  .audio-row.single { grid-template-columns: 1fr; }
+  .audio-block {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 14px 16px;
+  }
+  .audio-block p {
+    font-size: 0.8rem;
+    color: var(--muted);
+    margin-bottom: 8px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+  }
+  audio {
+    width: 100%;
+    accent-color: var(--accent);
+  }
+
+  /* Status bar */
+  .status {
+    font-size: 0.85rem;
+    margin-top: 10px;
+    min-height: 1.2em;
+  }
+  .status.error { color: var(--danger); }
+  .status.success { color: var(--success); }
+
+  /* Model selector chips */
+  .model-chip {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    background: var(--surface);
+    border: 2px solid var(--border);
+    border-radius: var(--radius);
+    padding: 10px 16px;
+    cursor: pointer;
+    transition: border-color 0.2s, background 0.2s;
+    min-width: 160px;
+    flex: 1;
+  }
+  .model-chip:hover { border-color: var(--accent); }
+  .model-chip.selected {
+    border-color: var(--accent);
+    background: rgba(124,106,247,0.12);
+  }
+  .model-chip .chip-label {
+    font-weight: 600;
+    font-size: 0.9rem;
+    color: var(--text);
+  }
+  .model-chip .chip-tag {
+    font-size: 0.72rem;
+    color: var(--accent2);
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+  }
+
+  /* Layout cap */
+  .container { max-width: 900px; margin: 0 auto; }
+
+  @media (max-width: 600px) {
+    .spec-grid, .audio-row { grid-template-columns: 1fr; }
+    .drop-row { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<div class="container">
+  <header>
+    <h1>Audio VAE</h1>
+    <p>Variational autoencoder for speech — encode, reconstruct, and interpolate</p>
+  </header>
+
+  <!-- ===== MODEL SELECTOR ===== -->
+  <div class="card" id="model-card">
+    <div class="card-title">Choose Model</div>
+    <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;">
+      <select id="model-select" style="
+        background:var(--surface);border:2px solid var(--accent);color:var(--text);
+        border-radius:8px;padding:10px 16px;font-size:1rem;font-weight:600;
+        cursor:pointer;flex:1;min-width:200px;outline:none;">
+        <option value="custom_vae" selected>Custom VAE — your trained model</option>
+        <option value="encodec">EnCodec (Meta) — neural audio codec, 24 kHz</option>
+        <option value="audioldm_vae">AudioLDM VAE — pretrained continuous VAE (downloads ~2.7 GB first time)</option>
+        <option value="rave">RAVE — realtime waveform VAE, true generation &amp; interpolation (downloads ~50 MB first time)</option>
+      </select>
+    </div>
+    <p id="model-desc" style="color:var(--muted);font-size:0.82rem;margin-top:10px;">
+      Your trained VAE operating on mel-spectrogram patches.
+    </p>
+  </div>
+
+  <div class="tabs">
+    <button class="tab-btn active" data-tab="reconstruct">Reconstruct</button>
+    <button class="tab-btn" data-tab="generate">Generate</button>
+    <button class="tab-btn" data-tab="interpolate">Interpolate</button>
+  </div>
+
+  <!-- ===== RECONSTRUCT ===== -->
+  <div class="tab-panel active" id="tab-reconstruct">
+    <div class="card">
+      <div class="card-title">Upload Audio</div>
+      <div class="drop-zone" id="dz-reconstruct">
+        <input type="file" id="file-reconstruct" accept=".wav,audio/wav" />
+        <div class="dz-icon">🎙️</div>
+        <div class="dz-label">Drop a WAV file here or click to browse</div>
+        <div class="dz-filename" id="fn-reconstruct"></div>
+      </div>
+      <div class="controls">
+        <button class="btn btn-primary" id="btn-reconstruct" disabled>
+          Run VAE
+          <span class="spinner" id="spin-reconstruct"></span>
+        </button>
+        <span class="status" id="status-reconstruct"></span>
+      </div>
+    </div>
+
+    <div class="results" id="results-reconstruct">
+      <div class="spec-grid" id="specs-reconstruct">
+        <div class="spec-box">
+          <img id="img-input-spec" src="" alt="Input spectrogram" />
+        </div>
+        <div class="spec-box">
+          <img id="img-output-spec" src="" alt="Output spectrogram" />
+        </div>
+      </div>
+      <div class="audio-row">
+        <div class="audio-block">
+          <p>Input (original)</p>
+          <audio id="audio-input" controls></audio>
+        </div>
+        <div class="audio-block">
+          <p>Output (reconstructed)</p>
+          <audio id="audio-output" controls></audio>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== GENERATE ===== -->
+  <div class="tab-panel" id="tab-generate">
+    <div class="card">
+      <div class="card-title">Random Generation</div>
+      <p style="color:var(--muted);font-size:0.9rem;margin-bottom:16px;">
+        Sample a random point from the latent space and decode it into audio.
+      </p>
+      <div class="controls">
+        <div class="control-group">
+          <label for="gen-patches">Patches</label>
+          <input type="number" id="gen-patches" min="1" max="16" value="4" />
+        </div>
+        <button class="btn btn-primary" id="btn-generate">
+          Generate
+          <span class="spinner" id="spin-generate"></span>
+        </button>
+        <span class="status" id="status-generate"></span>
+      </div>
+    </div>
+
+    <div class="results" id="results-generate">
+      <div class="spec-grid single">
+        <div class="spec-box">
+          <img id="img-gen-spec" src="" alt="Generated spectrogram" />
+        </div>
+      </div>
+      <div class="audio-row single">
+        <div class="audio-block">
+          <p>Generated audio</p>
+          <audio id="audio-gen" controls></audio>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== INTERPOLATE ===== -->
+  <div class="tab-panel" id="tab-interpolate">
+    <div class="card">
+      <div class="card-title">Latent Interpolation</div>
+      <p style="color:var(--muted);font-size:0.9rem;margin-bottom:16px;">
+        Encode two audio files and smoothly interpolate between them in latent space.
+      </p>
+      <div class="drop-row">
+        <div>
+          <div class="card-title" style="margin-bottom:8px;">Source A</div>
+          <div class="drop-zone" id="dz-interp1">
+            <input type="file" id="file-interp1" accept=".wav,audio/wav" />
+            <div class="dz-icon">🎵</div>
+            <div class="dz-label">Drop WAV file A</div>
+            <div class="dz-filename" id="fn-interp1"></div>
+          </div>
+        </div>
+        <div>
+          <div class="card-title" style="margin-bottom:8px;">Source B</div>
+          <div class="drop-zone" id="dz-interp2">
+            <input type="file" id="file-interp2" accept=".wav,audio/wav" />
+            <div class="dz-icon">🎵</div>
+            <div class="dz-label">Drop WAV file B</div>
+            <div class="dz-filename" id="fn-interp2"></div>
+          </div>
+        </div>
+      </div>
+      <div class="controls" style="margin-top:16px;">
+        <div class="control-group">
+          <label for="interp-steps">Steps</label>
+          <input type="number" id="interp-steps" min="2" max="32" value="8" />
+        </div>
+        <button class="btn btn-primary" id="btn-interp" disabled>
+          Interpolate
+          <span class="spinner" id="spin-interp"></span>
+        </button>
+        <span class="status" id="status-interp"></span>
+      </div>
+    </div>
+
+    <div class="results" id="results-interp">
+      <div class="spec-grid single">
+        <div class="spec-box">
+          <img id="img-interp-spec" src="" alt="Interpolation spectrogram" />
+        </div>
+      </div>
+      <div class="audio-row single">
+        <div class="audio-block">
+          <p>Interpolated audio</p>
+          <audio id="audio-interp" controls></audio>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+// ── Model selector ─────────────────────────────────────────────────
+const MODEL_DESCS = {
+  custom_vae:    "Your trained VAE operating on mel-spectrogram patches.",
+  encodec:       "Meta's EnCodec neural codec — highest reconstruction quality at 24 kHz. Uses continuous encoder features for interpolation.",
+  audioldm_vae:  "Pretrained continuous VAE from AudioLDM — true generation & interpolation in latent space. Downloads ~2.7 GB on first use.",
+  rave:          "RAVE (Caillon & Esling 2021) — realtime VAE on raw waveforms. Fast inference, proper generation & interpolation. Downloads ~50 MB on first use.",
+};
+
+const modelSelect = document.getElementById("model-select");
+const modelDesc   = document.getElementById("model-desc");
+
+function selectedModel() { return modelSelect.value; }
+
+modelSelect.addEventListener("change", () => {
+  modelDesc.textContent = MODEL_DESCS[modelSelect.value] || "";
+});
+
+// ── Tab switching ──────────────────────────────────────────────────
+document.querySelectorAll(".tab-btn").forEach(btn => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
+    document.querySelectorAll(".tab-panel").forEach(p => p.classList.remove("active"));
+    btn.classList.add("active");
+    document.getElementById("tab-" + btn.dataset.tab).classList.add("active");
+  });
+});
+
+// ── Drop zone helper ───────────────────────────────────────────────
+function setupDropZone(dzId, inputId, fnId, onChange) {
+  const dz    = document.getElementById(dzId);
+  const input = document.getElementById(inputId);
+  const fn    = document.getElementById(fnId);
+
+  input.addEventListener("change", () => {
+    if (input.files[0]) { fn.textContent = input.files[0].name; onChange(input.files[0]); }
+  });
+  dz.addEventListener("dragover", e => { e.preventDefault(); dz.classList.add("drag-over"); });
+  dz.addEventListener("dragleave", () => dz.classList.remove("drag-over"));
+  dz.addEventListener("drop", e => {
+    e.preventDefault();
+    dz.classList.remove("drag-over");
+    const file = e.dataTransfer.files[0];
+    if (file) {
+      fn.textContent = file.name;
+      const dt = new DataTransfer(); dt.items.add(file); input.files = dt.files;
+      onChange(file);
+    }
+  });
+}
+
+// ── Reconstruct ────────────────────────────────────────────────────
+let reconstructFile = null;
+setupDropZone("dz-reconstruct", "file-reconstruct", "fn-reconstruct", file => {
+  reconstructFile = file;
+  document.getElementById("btn-reconstruct").disabled = false;
+  document.getElementById("audio-input").src = URL.createObjectURL(file);
+});
+
+document.getElementById("btn-reconstruct").addEventListener("click", async () => {
+  if (!reconstructFile) return;
+  const btn    = document.getElementById("btn-reconstruct");
+  const status = document.getElementById("status-reconstruct");
+
+  btn.disabled = true;
+  btn.classList.add("loading");
+  status.className = "status";
+  status.textContent = `Running ${selectedModel()}…`;
+
+  const fd = new FormData();
+  fd.append("audio", reconstructFile);
+  fd.append("model_type", selectedModel());
+
+  try {
+    const res  = await fetch("/api/reconstruct", { method: "POST", body: fd });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || "Unknown error");
+
+    document.getElementById("img-input-spec").src  = "data:image/png;base64," + data.input_spec;
+    document.getElementById("img-output-spec").src = "data:image/png;base64," + data.output_spec;
+    document.getElementById("audio-output").src    = "data:audio/wav;base64," + data.output_wav;
+    document.getElementById("results-reconstruct").classList.add("visible");
+
+    status.className = "status success";
+    const label = data.n_patches > 1 ? `${data.n_patches} patches` : "done";
+    status.textContent = `✓ ${label} · ${data.sample_rate} Hz`;
+  } catch (err) {
+    status.className = "status error";
+    status.textContent = "Error: " + err.message;
+  } finally {
+    btn.disabled = false;
+    btn.classList.remove("loading");
+  }
+});
+
+// ── Generate ───────────────────────────────────────────────────────
+document.getElementById("btn-generate").addEventListener("click", async () => {
+  const btn     = document.getElementById("btn-generate");
+  const status  = document.getElementById("status-generate");
+  const patches = parseInt(document.getElementById("gen-patches").value) || 4;
+
+  btn.disabled = true;
+  btn.classList.add("loading");
+  status.className = "status";
+  status.textContent = `Generating with ${selectedModel()}…`;
+
+  try {
+    const res  = await fetch("/api/generate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ n_patches: patches, model_type: selectedModel() }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || "Unknown error");
+
+    document.getElementById("img-gen-spec").src = "data:image/png;base64," + data.output_spec;
+    document.getElementById("audio-gen").src    = "data:audio/wav;base64," + data.output_wav;
+    document.getElementById("results-generate").classList.add("visible");
+
+    status.className = "status success";
+    status.textContent = `✓ Generated · ${data.sample_rate} Hz`;
+  } catch (err) {
+    status.className = "status error";
+    status.textContent = "Error: " + err.message;
+  } finally {
+    btn.disabled = false;
+    btn.classList.remove("loading");
+  }
+});
+
+// ── Interpolate ────────────────────────────────────────────────────
+let interpFiles = [null, null];
+
+function checkInterpReady() {
+  document.getElementById("btn-interp").disabled = !(interpFiles[0] && interpFiles[1]);
+}
+
+setupDropZone("dz-interp1", "file-interp1", "fn-interp1", file => {
+  interpFiles[0] = file; checkInterpReady();
+});
+setupDropZone("dz-interp2", "file-interp2", "fn-interp2", file => {
+  interpFiles[1] = file; checkInterpReady();
+});
+
+document.getElementById("btn-interp").addEventListener("click", async () => {
+  if (!interpFiles[0] || !interpFiles[1]) return;
+  const btn    = document.getElementById("btn-interp");
+  const status = document.getElementById("status-interp");
+  const steps  = parseInt(document.getElementById("interp-steps").value) || 8;
+
+  btn.disabled = true;
+  btn.classList.add("loading");
+  status.className = "status";
+  status.textContent = `Interpolating with ${selectedModel()}…`;
+
+  const fd = new FormData();
+  fd.append("audio1", interpFiles[0]);
+  fd.append("audio2", interpFiles[1]);
+  fd.append("steps", steps);
+  fd.append("model_type", selectedModel());
+
+  try {
+    const res  = await fetch("/api/interpolate", { method: "POST", body: fd });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || "Unknown error");
+
+    document.getElementById("img-interp-spec").src = "data:image/png;base64," + data.output_spec;
+    document.getElementById("audio-interp").src    = "data:audio/wav;base64," + data.output_wav;
+    document.getElementById("results-interp").classList.add("visible");
+
+    status.className = "status success";
+    status.textContent = `✓ ${steps} steps · ${data.sample_rate} Hz`;
+  } catch (err) {
+    status.className = "status error";
+    status.textContent = "Error: " + err.message;
+  } finally {
+    btn.disabled = false;
+    btn.classList.remove("loading");
+  }
+});
+</script>
+</body>
+</html>
